@@ -1,0 +1,9 @@
+pymupdf
+rank-bm25
+sentence-transformers
+numpy
+ollama
+fastapi
+uvicorn
+pydantic
+pytest
