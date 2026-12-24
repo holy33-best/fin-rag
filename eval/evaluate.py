@@ -10,6 +10,8 @@ from pathlib import Path
 from ingest.chunker import Chunk, chunk_pages
 from ingest.pdf_loader import load_folder
 from retrieval.bm25_search import BM25Search
+from retrieval.embed_search import EmbeddingSearch
+from retrieval.hybrid import HybridSearch, Reranker
 
 DEV_SET = Path(__file__).parent / "dev_set.jsonl"
 RAW = Path(__file__).parent.parent / "data" / "raw"
@@ -65,11 +67,26 @@ def run_evaluation() -> dict:
     raise NotImplementedError
 
 
-if __name__ == "__main__":
+def main() -> None:
     dev_set = load_dev_set()
-    report = evaluate_retrieval(BM25Search(chunk_pages(load_folder(RAW))).search, dev_set)
+    chunks = chunk_pages(load_folder(RAW))
+    bm25, embed = BM25Search(chunks), EmbeddingSearch(chunks)
+    searchers = {
+        "BM25": bm25,
+        "embeddings": embed,
+        "RRF": HybridSearch(bm25, embed),
+        "RRF + rerank": HybridSearch(bm25, embed, Reranker()),
+    }
+    reports = {name: evaluate_retrieval(s.search, dev_set) for name, s in searchers.items()}
+    print("first hit rank per question (- = not in top 10)")
     for item in dev_set:
-        if item["id"] in report["ranks"]:
-            print(f"{report['ranks'][item['id']] or 'miss':>5}  Q{item['id']} {item['question']}")
-    for k, hits in report["hits"].items():
-        print(f"hit@{k}: {hits}/{report['total']}")
+        if item["evidence"]:
+            ranks = [str(report["ranks"][item["id"]] or "-") for report in reports.values()]
+            print("  ".join(f"{rank:>3}" for rank in ranks), f" Q{item['id']} {item['question'][:80]}")
+    for name, report in reports.items():
+        scores = "  ".join(f"hit@{k} {hits}/{report['total']}" for k, hits in report["hits"].items())
+        print(f"{name:<13} {scores}")
+
+
+if __name__ == "__main__":
+    main()
