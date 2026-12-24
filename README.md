@@ -31,6 +31,12 @@ uvicorn api.main:app --reload
 Run the tests with `pytest`.
 
 ## Evaluation
+`eval/dev_set.jsonl` holds 20 questions on JPMorgan Chase's 2022 10-K: 8 lookup, 5 calculation, 2 comparison, 2 explanation and 3 unanswerable (the system should decline).
+
+Each `evidence` entry is one fact the answer needs, with every PDF page that supports it. Retrieval succeeds for a question when each entry has at least one of its pages among the results.
+
+To check the evidence against the filing, put [`JPMORGAN_2022_10K.pdf`](https://github.com/patronus-ai/financebench/tree/main/pdfs) in `data/raw/` and run `pytest`.
+
 | Version | Retrieval | Accuracy on dev set | Notes |
 | --- | --- | --- | --- |
 | v0 | BM25 only | - | |
