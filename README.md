@@ -33,13 +33,15 @@ Run the tests with `pytest`.
 ## Evaluation
 `eval/dev_set.jsonl` holds 20 questions on JPMorgan Chase's 2022 10-K: 8 lookup, 5 calculation, 2 comparison, 2 explanation and 3 unanswerable (the system should decline).
 
-Each `evidence` entry is one fact the answer needs, with every PDF page that supports it. Retrieval succeeds for a question when each entry has at least one of its pages among the results.
+Each `evidence` entry is one fact the answer needs, with every PDF page that supports it. Retrieval succeeds for a question when, for each entry, the results include a chunk from one of those pages that contains the quote. Unanswerable questions are left out of the hit rate.
+
+Run it with `python -m eval.evaluate`.
 
 To check the evidence against the filing, put [`JPMORGAN_2022_10K.pdf`](https://github.com/patronus-ai/financebench/tree/main/pdfs) in `data/raw/` and run `pytest`.
 
-| Version | Retrieval | Accuracy on dev set | Notes |
-| --- | --- | --- | --- |
-| v0 | BM25 only | - | |
+| Version | Retrieval | hit@1 | hit@5 | hit@10 | Answer accuracy |
+| --- | --- | --- | --- | --- | --- |
+| v0 | BM25 only | 8/17 | 12/17 | 13/17 | - |
 
 ## Failure analysis
 To be filled: retrieval errors vs answer errors, with examples.
