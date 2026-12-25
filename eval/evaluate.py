@@ -75,7 +75,7 @@ def declined(answer: str) -> bool:
 
 
 def is_correct(item: dict, answer: str) -> bool:
-    """Every expected item must be in the answer; unanswerable questions must be declined.
+    """Every expected item must be in the answer; only unanswerable questions may be declined.
 
     An expected figure matches in any unit and at the precision the answer uses, so
     "$128.7 billion" is accepted for "$128,695 million". "a|b" means either text will do.
@@ -83,6 +83,8 @@ def is_correct(item: dict, answer: str) -> bool:
     """
     if not item["expected"]:
         return declined(answer)
+    if declined(answer):
+        return False  # e.g. gives the right figure for the wrong year, then says 2022 is not stated
     figures, text = find_figures(answer), " ".join(answer.lower().split())
     for expected in item["expected"]:
         target = find_figures(expected)

@@ -16,6 +16,7 @@ CITATION = re.compile(r"\[[^\[\]]*\]")
 DATE = re.compile(
     r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)"
     r"\s+\d{1,2}\b(?:,\s*\d{4}\b)?", re.IGNORECASE)
+NOT_FIGURES = re.compile(r"^\s*\d{1,2}[.)]\s|[*×x]\s*100\b(?!\s*%)", re.MULTILINE)  # "1. ", "* 100"
 TABLE_UNIT = re.compile(r"\bin (thousands|millions|billions|trillions)\b", re.IGNORECASE)
 
 
@@ -31,7 +32,7 @@ class Figure:
 
 def find_figures(text: str) -> list[Figure]:
     """Figures worth checking. Citations, dates, years and names such as CET1 or 10-K are skipped."""
-    text = DATE.sub(" ", CITATION.sub(" ", text))
+    text = NOT_FIGURES.sub(" ", DATE.sub(" ", CITATION.sub(" ", text)))
     figures = []
     for match in NUMBER.finditer(text):
         digits, scale = match["digits"], (match["scale"] or "").lower()

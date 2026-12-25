@@ -19,6 +19,7 @@ def test_every_reference_answer_is_graded_correct():
     (4, "Revenue was $128.7 billion.", True),
     (4, "Revenue was $132,277 million.", False),
     (4, "Revenue was $128,695.", False),  # unit missing
+    (6, "It had 4,787 branches in 2021. The 2022 number is not explicitly stated in the context.", False),
     (10, "It exceeded the requirement by 1.2 percentage points.", True),
     (14, "CCB had the highest ROE, 29%.", True),
     (14, "AWM had the highest ROE, 29%.", False),
