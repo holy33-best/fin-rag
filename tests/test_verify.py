@@ -26,6 +26,11 @@ def test_only_real_figures_are_checked():
     assert [f.text for f in find_figures(text)] == ["13.2%", "$1.5 billion"]
 
 
+def test_list_markers_and_percent_formulas_are_not_figures():
+    text = "1. Headcount\n2) Inflation of 5%\n(41,636 / 76,140) * 100 = 54.7%"
+    assert [f.text for f in find_figures(text)] == ["5%", "41,636", "76,140", "54.7%"]
+
+
 @pytest.mark.parametrize("text", [
     "Revenue was $128,695 million.",
     "Revenue was $128.7 billion.",  # rounded, other unit

@@ -1,21 +1,34 @@
-"""Score retrieval on the dev set; answer grading (manual, then an LLM judge) comes later.
+"""Score retrieval and answers on the dev set.
 
-Run with: python -m eval.evaluate
+python -m eval.evaluate            compares the retrieval methods
+python -m eval.evaluate --answers  asks the LLM every question (needs Ollama) and grades the replies
 """
 
 import json
+import re
+import sys
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
 from ingest.chunker import Chunk, chunk_pages
 from ingest.pdf_loader import load_folder
+from llm.answer import answer as generate_answer
+from llm.verify import Figure, find_figures
 from retrieval.bm25_search import BM25Search
 from retrieval.embed_search import EmbeddingSearch
 from retrieval.hybrid import HybridSearch, Reranker
 
 DEV_SET = Path(__file__).parent / "dev_set.jsonl"
 RAW = Path(__file__).parent.parent / "data" / "raw"
+RESULTS = Path(__file__).parent / "answers.jsonl"
 KS = (1, 5, 10)
+DECLINED = re.compile(
+    r"(?:does|do|did|is|are|was|were|could|can)(?: not|n't)[^.]{0,60}"
+    r"(?:contain|provide|include|mention|state|specif|disclose|available|find|determine|answer)"
+    r"|\b(?:cannot|can't|unable to)\b[^.]{0,40}(?:answer|determine|find|provide)"
+    r"|\bno (?:information|mention|data)\b|not (?:mentioned|provided|available|stated|specified)",
+    re.IGNORECASE)
 
 Search = Callable[[str, int], list[tuple[Chunk, float]]]
 
@@ -57,14 +70,72 @@ def evaluate_retrieval(search: Search, items: list[dict], ks: tuple[int, ...] = 
     return {"total": len(ranks), "hits": hits, "ranks": ranks}
 
 
-def judge(question: str, reference: str, prediction: str) -> bool:
-    # LLM 评委：判断 prediction 是否和 reference 一致
-    raise NotImplementedError
+def declined(answer: str) -> bool:
+    return bool(DECLINED.search(answer.replace("’", "'")))
 
 
-def run_evaluation() -> dict:
-    # 输出准确率，并把每题结果分成 retrieval_error / answer_error
-    raise NotImplementedError
+def is_correct(item: dict, answer: str) -> bool:
+    """Every expected item must be in the answer; only unanswerable questions may be declined.
+
+    An expected figure matches in any unit and at the precision the answer uses, so
+    "$128.7 billion" is accepted for "$128,695 million". "a|b" means either text will do.
+    This is a rule, not a reader: an answer that lists the right figure among wrong ones passes.
+    """
+    if not item["expected"]:
+        return declined(answer)
+    if declined(answer):
+        return False  # e.g. gives the right figure for the wrong year, then says 2022 is not stated
+    figures, text = find_figures(answer), " ".join(answer.lower().split())
+    for expected in item["expected"]:
+        target = find_figures(expected)
+        if target:
+            if not any(f.percent == target[0].percent and same_figure(f, target[0]) for f in figures):
+                return False
+        elif not any(option.lower() in text for option in expected.split("|")):
+            return False
+    return True
+
+
+def same_figure(figure: Figure, target: Figure) -> bool:
+    """Equal after rounding, as long as the rounding is no coarser than about 1%."""
+    slack = min(figure.tolerance, max(target.tolerance, 0.01 * target.value))
+    return abs(figure.value - target.value) <= slack * (1 + 1e-6) + 1e-9
+
+
+def outcome(item: dict, answer: str, chunks: list[Chunk]) -> str:
+    if is_correct(item, answer):
+        return "correct"
+    if item["evidence"] and first_hit_rank(item, chunks) is None:
+        return "retrieval_error"  # the evidence never reached the model
+    return "answer_error"
+
+
+def evaluate_answers(search: Search, items: list[dict], answer: Callable[..., dict],
+                     top_k: int = 5) -> list[dict]:
+    results = []
+    for item in items:
+        chunks = [chunk for chunk, _ in search(item["question"], top_k)]
+        reply = answer(item["question"], chunks)
+        results.append({
+            "id": item["id"],
+            "question": item["question"],
+            "reference": item["reference"],
+            "answer": reply["answer"],
+            "outcome": outcome(item, reply["answer"], chunks),
+            "declined": declined(reply["answer"]),
+            "unsupported": reply["numbers"]["unsupported"],
+            "sources": [chunk.chunk_id for chunk in chunks],
+        })
+        print(f"Q{item['id']}: {results[-1]['outcome']}", flush=True)
+    return results
+
+
+def main_answers() -> None:
+    chunks = chunk_pages(load_folder(RAW))
+    results = evaluate_answers(HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks)).search,
+                               load_dev_set(), generate_answer)
+    RESULTS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
+    print(dict(Counter(r["outcome"] for r in results)), f"saved to {RESULTS}")
 
 
 def main() -> None:
@@ -89,4 +160,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main_answers() if "--answers" in sys.argv[1:] else main()
