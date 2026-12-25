@@ -10,6 +10,7 @@ Hybrid retrieval (BM25 + embeddings, optional reranker), answers with citations,
 PDF -> ingest/pdf_loader.py -> ingest/chunker.py
     -> retrieval/bm25_search.py + retrieval/embed_search.py -> retrieval/hybrid.py (RRF, optional rerank)
     -> llm/answer.py (prompt + Ollama, cites sources)
+    -> llm/verify.py (checks every figure against the sources)
     -> api/main.py (FastAPI)
 eval/evaluate.py scores answers on eval/dev_set.jsonl
 ```
@@ -32,6 +33,16 @@ The first question is slow because it builds the index. In Docker, mount `data/r
 
 Run the tests with `pytest`.
 
+## Number verification
+Each answer comes back with a `numbers` field that sorts its figures into:
+- `found`: in the retrieved chunks, allowing for units and rounding (`$128.7 billion` matches `128,695` in millions).
+- `derived`: a difference, sum, percent change or share of two found figures.
+- `unsupported`: neither, so the answer should not be trusted as is.
+
+To test it, each digit of the dev set's reference answers was changed in turn (135 changes). With only the evidence chunks, all were caught; with five more BM25 chunks per question, 134 were.
+
+Limits: it shows that a figure exists in the sources, not that it answers the question (the 2021 value quoted for 2022 passes). Dates and years are not checked, and tables with no stated unit are assumed to be in millions.
+
 ## Evaluation
 `eval/dev_set.jsonl` holds 20 questions on JPMorgan Chase's 2022 10-K: 8 lookup, 5 calculation, 2 comparison, 2 explanation and 3 unanswerable (the system should decline).
 
@@ -51,8 +62,8 @@ To check the evidence against the filing, put [`JPMORGAN_2022_10K.pdf`](https://
 With 17 questions, a difference of one or two is within noise. The API uses v2.
 
 ## Status
-- Done: ingestion, retrieval, retrieval evaluation, answer prompt and API code.
-- Not yet: running the LLM end to end, answer grading, checking the numbers in answers, filings from other banks.
+- Done: ingestion, retrieval, retrieval evaluation, number verification, answer prompt and API code.
+- Not yet: running the LLM end to end, answer grading, filings from other banks.
 
 ## Failure analysis
 To be filled: retrieval errors vs answer errors, with examples.
