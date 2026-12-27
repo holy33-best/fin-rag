@@ -5,8 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ingest.pdf_loader import CELL_SEP, Page
+from ingest.table_headers import is_value
 
-YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 MAX_PROSE_RUN = 4  # this many non-table lines in a row means the table has ended
 
 
@@ -33,9 +33,9 @@ def estimate_tokens(text: str) -> int:
 
 
 def _is_header(line: str) -> bool:
-    """A table row whose value cells are mostly years, e.g. "December 31, | 2022 | 2021 | Change"."""
+    """A table row that names columns instead of holding values, e.g. "December 31, | 2022 | 2021"."""
     cells = line.split(CELL_SEP)[1:]
-    return bool(cells) and 2 * sum(bool(YEAR.search(cell)) for cell in cells) > len(cells)
+    return bool(cells) and not any(is_value(cell) for cell in cells)
 
 
 def _split_long(line: str, limit: int, count: Callable[[str], int]) -> list[str]:
@@ -58,7 +58,7 @@ def _chunk_text(text: str, size: int, overlap: int, count: Callable[[str], int])
     chunks: list[str] = []
     current: list[str] = []
     has_new = False  # current holds more than overlap carried from the previous chunk
-    header = None  # latest year header, while its table still seems to be running
+    header = None  # latest column header, while its table still seems to be running
     prose_run = 0
 
     def length(items: list[str]) -> int:
@@ -73,8 +73,8 @@ def _chunk_text(text: str, size: int, overlap: int, count: Callable[[str], int])
                     break
                 tail.insert(0, previous)
             current, has_new = tail, False
-            # A chunk starting mid-table would hold numbers with no years: repeat the header.
-            # Require equal column counts, since a wrong year is worse than a missing one.
+            # A chunk starting mid-table would hold numbers with no column names: repeat the header.
+            # Require equal column counts, since a wrong name is worse than a missing one.
             row = next((item for item in [*current, line] if CELL_SEP in item), "")
             if (header and header not in current and not _is_header(row)
                     and row.count(CELL_SEP) == header.count(CELL_SEP)):
