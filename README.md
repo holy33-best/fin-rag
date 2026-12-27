@@ -1,7 +1,7 @@
 # fin-rag
 
 Question answering over bank annual reports with retrieval-augmented generation (RAG).
-Hybrid retrieval (BM25 + embeddings, optional reranker), answers with citations, measured on a 20-question dev set.
+Hybrid retrieval (BM25 + embeddings + reranker), answers with citations, measured on a 20-question dev set.
 
 [中文操作步骤](docs/guide.zh.md)
 
@@ -9,8 +9,8 @@ Hybrid retrieval (BM25 + embeddings, optional reranker), answers with citations,
 
 ## Architecture
 ```
-PDF -> ingest/pdf_loader.py -> ingest/chunker.py
-    -> retrieval/bm25_search.py + retrieval/embed_search.py -> retrieval/hybrid.py (RRF, optional rerank)
+PDF -> ingest/pdf_loader.py + ingest/table_headers.py -> ingest/chunker.py
+    -> retrieval/bm25_search.py + retrieval/embed_search.py -> retrieval/hybrid.py (RRF + rerank)
     -> llm/answer.py (prompt + Ollama, cites sources)
     -> llm/verify.py (checks every figure against the sources)
     -> api/main.py (FastAPI)
@@ -31,9 +31,9 @@ The first question is slow because it builds the index. In Docker, mount `data/r
 ## Ingestion
 - Table rows are rebuilt as `label | value | value`; two-column prose is read column by column.
 - Chunks are sized in tokens (240 by default, under MiniLM's 256 limit) and never cross a page, so each one cites a single page.
-- A table split across chunks repeats its year header when the column counts match.
+- Multi-line and spanning table headers are merged into full column names by position on the page (`Basel III Standardized JPMorgan Chase Bank, N.A.`), and repeated in later chunks of the table when the column counts match.
 - `page_number` is the position in the PDF, which can differ from the number printed on the page.
-- Known limits: scanned pages are skipped (no OCR), and tables with complex multi-line headers can still yield chunks without a year.
+- Known limits: scanned pages are skipped (no OCR), and unclear headers are left as they are: 47 of 416 table chunks in the test filing still have no year (133 of 438 before headers were merged).
 
 Run the tests with `pytest`.
 
@@ -43,7 +43,7 @@ Each answer comes back with a `numbers` field that sorts its figures into:
 - `derived`: a difference, sum, percent change or share of two found figures.
 - `unsupported`: neither, so the answer should not be trusted as is.
 
-To test it, each digit of the dev set's reference answers was changed in turn (135 changes). With only the evidence chunks, all were caught; with five more BM25 chunks per question, 134 were.
+To test it, each digit of the dev set's reference answers was changed in turn (135 changes). With only the evidence chunks, all were caught; with five more BM25 chunks per question, 133 were.
 
 Real LLM errors are harder: see the failure analysis below.
 
@@ -64,39 +64,45 @@ To check the evidence against the filing, put `JPMORGAN_2022_10K.pdf` in `data/r
 | v1 | Embeddings only (MiniLM) | 6/17 | 10/17 | 14/17 | - |
 | v2 | BM25 + embeddings, RRF | 8/17 | 13/17 | 15/17 | 10/20 |
 | v3 | v2 + cross-encoder rerank | 7/17 | 13/17 | 15/17 | - |
+| v4 | v2 + merged table headers | 5/17 | 11/17 | 13/17 | 11/20 |
+| v5 | v4 + cross-encoder rerank | 9/17 | 13/17 | 15/17 | 12/20 |
 
-With 17 questions, a difference of one or two is within noise. The API uses v2.
+The API uses v5. With so few questions, a difference of one or two is within noise. The dev set also guided these choices, so scores on new questions may be lower.
 
 ### Answers
-v2 with the top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0), one run. Replies are in `eval/answers.jsonl`.
+Top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0), one run per version. The v5 replies are in `eval/answers.jsonl`.
 
-| Question type | Correct |
-| --- | --- |
-| Lookup | 4/8 |
-| Calculation | 2/5 |
-| Comparison | 0/2 |
-| Explanation | 2/2 |
-| Unanswerable (declined) | 2/3 |
+| Question type | v2 | v5 |
+| --- | --- | --- |
+| Lookup | 4/8 | 7/8 |
+| Calculation | 2/5 | 0/5 |
+| Comparison | 0/2 | 0/2 |
+| Explanation | 2/2 | 2/2 |
+| Unanswerable (declined) | 2/3 | 3/3 |
+| **Total** | **10/20** | **12/20** |
 
 Grading is by rule: the expected figures or phrases must appear, and an answerable question must not be declined. It is lenient on reasoning. Q16 counts as correct although it lists lower revenue-related compensation as a cause of the increase, when the filing says it was a partial offset.
 
 ## Failure analysis
-Of the 10 wrong answers, 3 are retrieval errors (the evidence was not in the top 5) and 7 are answer errors (it was, and the model misused it).
+### What merging table headers changed
+In v2 the model answered "$218,934" when asked for the CET1 ratio: the chunk with the ratio had lost its column names. With merged headers, all three CET1 lookups (Q1, Q2, Q3) are correct.
 
-**Wrong row or column (Q1, Q2, Q3, Q6, Q14).** Asked for the CET1 ratio, the model replied "$218,934", the CET1 capital in the row above. The chunk with the right row (13.2%) begins mid-table and has lost its multi-line column headers. In Q6 the model gave the right figure, 4,787, but assigned it to 2021.
+It had a cost. Repeated headers make every chunk of a table match the same words, so hit@5 fell from 13 to 11. Leaving the repeated headers out of the search index was tried and was worse (9), because retrieval needs the column names too. Reranking brought hit@5 back to 13.
 
-**Bad reasoning (Q12).** The model had both provision figures, then added net charge-offs to one of them and reached $2.9 billion instead of $15.6 billion.
+### What still fails in v5
+Of the 8 wrong answers, 4 are retrieval errors (the evidence was not in the top 5) and 4 are answer errors (it was, and the model misused it).
 
-**Wrong year (Q20).** Asked for 2023 net income, which is not in the filing, it gave the 2022 figure.
+- **Calculation (Q9 to Q13), 0/5.** The model picks the wrong inputs or gets the arithmetic wrong. In Q13 it took noncompensation expense as the total, then worked out 41,636 / 34,504 as 0.121. In Q12 it had both provision figures but subtracted them, missing that one was a benefit and the other an expense.
+- **Wrong table (Q11).** It compared quarterly deposit figures from the liquidity section and reported an increase, when deposits fell.
+- **Missing evidence (Q6, Q9, Q14, Q15).** Only Q6 was declined. In Q9 the model invented a 2021 net income of $46 billion.
 
-**Missing evidence (Q9, Q11, Q15).** Instead of declining, the model invented a 2021 net income of $43.7 billion (Q9), added up segment deposits across years (Q11), and read a stress-test table as actual ratios (Q15).
-
-**Number verification flagged only 2 of the 10 wrong answers** (Q9 and Q11), plus one correct answer that wrote 54.7% as 0.547. Most wrong answers use real figures in the wrong place, which an existence check cannot see. Only 4 of the 20 replies cited a page, although the prompt asks for it.
+**Number verification flagged 3 of the 8 wrong answers** (Q9, Q11, Q13) and no correct ones. The rest use real figures in the wrong place, which an existence check cannot see.
 
 Next steps, in order:
-1. Keep multi-line column headers with every chunk of a table.
+1. Have the model return the inputs and the operation, and let Python do the arithmetic.
 2. Verify that a figure's row and year match the question, not just that it exists.
-3. Try a larger model on the same chunks, to see how many of the 7 answer errors come from model size.
+3. Try a larger model on the same chunks, to see how many answer errors come from model size.
+4. Write new questions that were not used to make these choices.
 
 ## Status
 - Done: ingestion, retrieval, number verification, API, and evaluation of retrieval and answers with a local LLM.

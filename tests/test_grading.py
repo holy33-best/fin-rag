@@ -14,6 +14,7 @@ def test_every_reference_answer_is_graded_correct():
 
 @pytest.mark.parametrize("number, text, correct", [
     (1, "It was 13.2% [x.pdf, 93].", True),
+    (1, "It was 13.2% [source, page not specified].", True),
     (1, "It was 13.6%.", False),
     (1, "It was 13%.", False),  # too coarse for a capital ratio
     (4, "Revenue was $128.7 billion.", True),

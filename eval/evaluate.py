@@ -14,7 +14,7 @@ from pathlib import Path
 from ingest.chunker import Chunk, chunk_pages
 from ingest.pdf_loader import load_folder
 from llm.answer import answer as generate_answer
-from llm.verify import Figure, find_figures
+from llm.verify import CITATION, Figure, find_figures
 from retrieval.bm25_search import BM25Search
 from retrieval.embed_search import EmbeddingSearch
 from retrieval.hybrid import HybridSearch, Reranker
@@ -71,7 +71,8 @@ def evaluate_retrieval(search: Search, items: list[dict], ks: tuple[int, ...] = 
 
 
 def declined(answer: str) -> bool:
-    return bool(DECLINED.search(answer.replace("’", "'")))
+    text = CITATION.sub(" ", answer)  # "[source, page not specified]" is not a refusal
+    return bool(DECLINED.search(text.replace("’", "'")))
 
 
 def is_correct(item: dict, answer: str) -> bool:
