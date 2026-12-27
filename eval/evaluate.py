@@ -132,8 +132,8 @@ def evaluate_answers(search: Search, items: list[dict], answer: Callable[..., di
 
 def main_answers() -> None:
     chunks = chunk_pages(load_folder(RAW))
-    results = evaluate_answers(HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks)).search,
-                               load_dev_set(), generate_answer)
+    search = HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks), Reranker()).search  # as in the API
+    results = evaluate_answers(search, load_dev_set(), generate_answer)
     RESULTS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
     print(dict(Counter(r["outcome"] for r in results)), f"saved to {RESULTS}")
 
