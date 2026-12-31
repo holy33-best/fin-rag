@@ -70,7 +70,7 @@ To check the evidence against the filing, put `JPMORGAN_2022_10K.pdf` in `data/r
 The API uses v5. With so few questions, a difference of one or two is within noise. The dev set also guided these choices, so scores on new questions may be lower.
 
 ### Answers
-Top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0), one run per version. The v5 replies are in `eval/answers.jsonl`.
+Top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0), one run per version. The v5 replies are in `eval/dev_set_answers.jsonl`.
 
 | Question type | v2 | v5 |
 | --- | --- | --- |

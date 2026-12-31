@@ -83,7 +83,7 @@ python -m eval.evaluate             # 比较四种检索方法，几分钟
 python -m eval.evaluate --answers   # 让大模型回答 20 题并打分，没有显卡约需十几分钟
 ```
 
-最后一条会把回答写入 `eval/answers.jsonl`。
+最后一条会把回答写入 `eval/dev_set_answers.jsonl`。
 
 ## 常见问题
 
