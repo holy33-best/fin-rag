@@ -1,6 +1,7 @@
 """Build the prompt from retrieved chunks and answer with a local model via Ollama."""
 
 from ingest.chunker import Chunk
+from llm.calculate import calculate, needs_calculation
 from llm.verify import verify_numbers
 
 SYSTEM_PROMPT = (
@@ -22,10 +23,14 @@ def answer(question: str, chunks: list[Chunk], model: str = "llama3.2") -> dict:
         return {"answer": "The documents do not contain the answer.", "numbers": verify_numbers("", []), "sources": []}
     import ollama
 
-    response = ollama.chat(model=model, options={"temperature": 0}, messages=[
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_prompt(question, chunks)},
-    ])
+    def ask(prompt: str, schema: dict | None = None) -> str:
+        response = ollama.chat(model=model, format=schema, options={"temperature": 0}, messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ])
+        return response["message"]["content"]
+
+    prompt = build_prompt(question, chunks)
+    text = calculate(prompt, chunks, ask) if needs_calculation(question) else ask(prompt)
     sources = [{"source": c.source, "page": c.page_number, "chunk_id": c.chunk_id} for c in chunks]
-    text = response["message"]["content"]
     return {"answer": text, "numbers": verify_numbers(text, chunks), "sources": sources}

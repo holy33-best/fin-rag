@@ -81,9 +81,10 @@ uvicorn api.main:app
 pytest                              # 单元测试，几秒
 python -m eval.evaluate             # 比较四种检索方法，几分钟
 python -m eval.evaluate --answers   # 让大模型回答 20 题并打分，没有显卡约需十几分钟
+python -m eval.evaluate --answers --test   # 换成 17 道新题
 ```
 
-最后一条会把回答写入 `eval/answers.jsonl`。
+后两条会把回答分别写入 `eval/dev_set_answers.jsonl` 和 `eval/test_set_answers.jsonl`。
 
 ## 常见问题
 

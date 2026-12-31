@@ -2,6 +2,8 @@
 
 python -m eval.evaluate            compares the retrieval methods
 python -m eval.evaluate --answers  asks the LLM every question (needs Ollama) and grades the replies
+
+Add --test to use the held-out questions, which are not used to make design choices.
 """
 
 import json
@@ -21,7 +23,7 @@ from retrieval.hybrid import HybridSearch, Reranker
 
 DEV_SET = Path(__file__).parent / "dev_set.jsonl"
 RAW = Path(__file__).parent.parent / "data" / "raw"
-RESULTS = Path(__file__).parent / "answers.jsonl"
+TEST_SET = Path(__file__).parent / "test_set.jsonl"
 KS = (1, 5, 10)
 DECLINED = re.compile(
     r"(?:does|do|did|is|are|was|were|could|can)(?: not|n't)[^.]{0,60}"
@@ -131,16 +133,17 @@ def evaluate_answers(search: Search, items: list[dict], answer: Callable[..., di
     return results
 
 
-def main_answers() -> None:
+def main_answers(questions: Path) -> None:
+    saved = questions.with_name(questions.stem + "_answers.jsonl")
     chunks = chunk_pages(load_folder(RAW))
     search = HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks), Reranker()).search  # as in the API
-    results = evaluate_answers(search, load_dev_set(), generate_answer)
-    RESULTS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
-    print(dict(Counter(r["outcome"] for r in results)), f"saved to {RESULTS}")
+    results = evaluate_answers(search, load_dev_set(questions), generate_answer)
+    saved.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
+    print(dict(Counter(r["outcome"] for r in results)), f"saved to {saved}")
 
 
-def main() -> None:
-    dev_set = load_dev_set()
+def main(questions: Path) -> None:
+    dev_set = load_dev_set(questions)
     chunks = chunk_pages(load_folder(RAW))
     bm25, embed = BM25Search(chunks), EmbeddingSearch(chunks)
     searchers = {
@@ -161,4 +164,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main_answers() if "--answers" in sys.argv[1:] else main()
+    path = TEST_SET if "--test" in sys.argv[1:] else DEV_SET
+    main_answers(path) if "--answers" in sys.argv[1:] else main(path)
