@@ -12,9 +12,10 @@ Hybrid retrieval (BM25 + embeddings + reranker), answers with citations, measure
 PDF -> ingest/pdf_loader.py + ingest/table_headers.py -> ingest/chunker.py
     -> retrieval/bm25_search.py + retrieval/embed_search.py -> retrieval/hybrid.py (RRF + rerank)
     -> llm/answer.py (prompt + Ollama, cites sources)
+    -> llm/calculate.py (calculation questions: the LLM picks figures, Python computes)
     -> llm/verify.py (checks every figure against the sources)
     -> api/main.py (FastAPI)
-eval/evaluate.py scores retrieval and answers on eval/dev_set.jsonl
+eval/evaluate.py scores retrieval and answers on eval/dev_set.jsonl and eval/test_set.jsonl
 ```
 
 ## Quick start
@@ -37,6 +38,13 @@ The first question is slow because it builds the index. In Docker, mount `data/r
 
 Run the tests with `pytest`.
 
+## Calculations
+Questions that ask for a change, gap, share or sum are detected by wording (`llm/calculate.py`). The LLM returns two figures and an operation as JSON. Python then finds each figure in the retrieved chunks, reads its unit, sign and year from the table, does the arithmetic and cites the pages:
+
+> Decrease of $122,124 million (5.0%). Based on Total deposits 2022: $2,340,179 million [JPMORGAN_2022_10K.pdf, 261]; Total deposits 2021: $2,462,303 million [JPMORGAN_2022_10K.pdf, 261].
+
+It declines if a figure is not in the chunks, or if the operation makes no sense (such as a share above 100%). It cannot tell whether the model picked the right figures.
+
 ## Number verification
 Each answer comes back with a `numbers` field that sorts its figures into:
 - `found`: in the retrieved chunks, allowing for units and rounding (`$128.7 billion` matches `128,695` in millions).
@@ -47,14 +55,16 @@ To test it, each digit of the dev set's reference answers was changed in turn (1
 
 Real LLM errors are harder: see the failure analysis below.
 
-Limits: it shows that a figure exists in the sources, not that it answers the question (the 2021 value quoted for 2022 passes). Dates and years are not checked, and tables with no stated unit are assumed to be in millions.
+Limits: it shows that a figure exists in the sources, not that it answers the question (the 2021 value quoted for 2022 passes). Results from the calculation step use only figures from the sources, so they pass even when the model picked the wrong ones. Dates and years are not checked, and tables with no stated unit are assumed to be in millions.
 
 ## Evaluation
 `eval/dev_set.jsonl` holds 20 questions on JPMorgan Chase's 2022 10-K: 8 lookup, 5 calculation, 2 comparison, 2 explanation and 3 unanswerable (the system should decline).
 
+`eval/test_set.jsonl` holds 17 more questions (8 calculation, 4 lookup, 1 comparison, 2 explanation, 2 unanswerable), written and committed before the calculation step was coded.
+
 Each `evidence` entry is one fact the answer needs, with every PDF page that supports it. Retrieval succeeds for a question when, for each entry, the results include a chunk from one of those pages that contains the quote. Unanswerable questions are left out of the hit rate.
 
-Run it with `python -m eval.evaluate`. Add `--answers` to have the LLM answer every question and grade the replies.
+Run it with `python -m eval.evaluate`. Add `--answers` to have the LLM answer every question and grade the replies, and `--test` to use the held-out questions.
 
 To check the evidence against the filing, put `JPMORGAN_2022_10K.pdf` in `data/raw/` and run `pytest`.
 
@@ -67,43 +77,49 @@ To check the evidence against the filing, put `JPMORGAN_2022_10K.pdf` in `data/r
 | v4 | v2 + merged table headers | 5/17 | 11/17 | 13/17 | 11/20 |
 | v5 | v4 + cross-encoder rerank | 9/17 | 13/17 | 15/17 | 12/20 |
 
-The API uses v5. With so few questions, a difference of one or two is within noise. The dev set also guided these choices, so scores on new questions may be lower.
+The API uses v5. With so few questions, a difference of one or two is within noise. The dev set also guided these choices, and on the 15 answerable held-out questions v5 retrieval scores lower: hit@1 4/15, hit@5 9/15, hit@10 13/15.
 
 ### Answers
-Top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0), one run per version. The v5 replies are in `eval/dev_set_answers.jsonl`.
+Top 5 chunks and Llama 3.2 3B (Q4_K_M, temperature 0). v6 is v5 plus the calculation step.
 
-| Question type | v2 | v5 |
-| --- | --- | --- |
-| Lookup | 4/8 | 7/8 |
-| Calculation | 2/5 | 0/5 |
-| Comparison | 0/2 | 0/2 |
-| Explanation | 2/2 | 2/2 |
-| Unanswerable (declined) | 2/3 | 3/3 |
-| **Total** | **10/20** | **12/20** |
+| Question type | Dev v2 | Dev v5 | Dev v6 | Held-out v5 | Held-out v6, first run |
+| --- | --- | --- | --- | --- | --- |
+| Lookup | 4/8 | 7/8 | 7/8 | 1/4 | 1/4 |
+| Calculation | 2/5 | 0/5 | 2/5 | 2/8 | 3/8 |
+| Comparison | 0/2 | 0/2 | 1/2 | 0/1 | 0/1 |
+| Explanation | 2/2 | 2/2 | 2/2 | 1/2 | 1/2 |
+| Unanswerable (declined) | 2/3 | 3/3 | 3/3 | 2/2 | 2/2 |
+| **Total** | **10/20** | **12/20** | **15/20** | **6/17** | **7/17** |
 
-Grading is by rule: the expected figures or phrases must appear, and an answerable question must not be declined. It is lenient on reasoning. Q16 counts as correct although it lists lower revenue-related compensation as a cause of the increase, when the filing says it was a partial offset.
+**7/17 is the fairest estimate of how the system does on new questions.** The dev set guided many choices, so its score is optimistic.
+
+After that run, two rules were added: impossible shares are declined, and a gap between two years is reported as a change with a percentage. Rerunning gave 8/17 held-out and 15/20 dev, but the held-out results had been seen by then. The replies from the rerun are in `eval/dev_set_answers.jsonl` and `eval/test_set_answers.jsonl`.
+
+Grading is by rule: the expected figures or phrases must appear, and an answerable question must not be declined. It is lenient on reasoning:
+- **Dev Q14 is really wrong, so dev v6 is 14/20 when read by hand.** The reply lists CCB at 29%, then names AWM at 25% as the highest. The prompt had not changed since v5, so this gain comes from run-to-run variation.
+- Dev Q16 counts as correct although it lists lower revenue-related compensation as a cause of the increase, when the filing says it was a partial offset.
 
 ## Failure analysis
-### What merging table headers changed
+### Merging table headers (v4, v5)
 In v2 the model answered "$218,934" when asked for the CET1 ratio: the chunk with the ratio had lost its column names. With merged headers, all three CET1 lookups (Q1, Q2, Q3) are correct.
 
 It had a cost. Repeated headers make every chunk of a table match the same words, so hit@5 fell from 13 to 11. Leaving the repeated headers out of the search index was tried and was worse (9), because retrieval needs the column names too. Reranking brought hit@5 back to 13.
 
-### What still fails in v5
-Of the 8 wrong answers, 4 are retrieval errors (the evidence was not in the top 5) and 4 are answer errors (it was, and the model misused it).
+### Moving arithmetic to Python (v6)
+In v5 the model worked out 41,636 / 34,504 as 0.121, and missed that a provision went from a benefit to an expense. Arithmetic errors like these are gone from calculation answers. What remains, in the rerun:
 
-- **Calculation (Q9 to Q13), 0/5.** The model picks the wrong inputs or gets the arithmetic wrong. In Q13 it took noncompensation expense as the total, then worked out 41,636 / 34,504 as 0.121. In Q12 it had both provision figures but subtracted them, missing that one was a benefit and the other an expense.
-- **Wrong table (Q11).** It compared quarterly deposit figures from the liquidity section and reported an increase, when deposits fell.
-- **Missing evidence (Q6, Q9, Q14, Q15).** Only Q6 was declined. In Q9 the model invented a 2021 net income of $46 billion.
+- **Evidence not retrieved.** 9 of the 14 wrong answers across both sets. Selected metrics tables are a common miss: a question about client advisors gets the segment's income tables instead.
+- **Wrong figures picked.** Asked how far the CET1 ratio was above its requirement, the model compared 13.6% (Advanced) with 4.5% (a UK rule for a subsidiary). Python computes this correctly, and the answer is still wrong.
+- **Declined instead of wrong.** Dev Q9 used to invent a 2021 net income of $46 billion and now declines. It still counts as wrong, but it does not mislead.
 
-**Number verification flagged 3 of the 8 wrong answers** (Q9, Q11, Q13) and no correct ones. The rest use real figures in the wrong place, which an existence check cannot see.
+**Number verification flagged only 1 of the 14 wrong answers.** Invented figures are now stopped earlier, and it cannot see a real figure used in the wrong place.
 
 Next steps, in order:
-1. Have the model return the inputs and the operation, and let Python do the arithmetic.
-2. Verify that a figure's row and year match the question, not just that it exists.
-3. Try a larger model on the same chunks, to see how many answer errors come from model size.
-4. Write new questions that were not used to make these choices.
+1. Improve retrieval of metrics tables, since missing evidence is the largest group of errors.
+2. Check that a figure's row and column match the question, not just that it exists.
+3. Try a larger model on the same chunks, to see how many wrong picks come from model size.
+4. Add filings from other banks, with new held-out questions.
 
 ## Status
-- Done: ingestion, retrieval, number verification, API, and evaluation of retrieval and answers with a local LLM.
-- Not yet: the next steps above, and filings from other banks.
+- Done: ingestion, retrieval, calculations, number verification, API, and evaluation on dev and held-out questions with a local LLM.
+- Not yet: the next steps above.
