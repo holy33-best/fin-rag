@@ -155,6 +155,8 @@ def compute(operation: str, first: Operand, second: Operand) -> str | None:
     """The answer text, or None if the operation makes no sense for these figures."""
     if (first.kind == "percent") != (second.kind == "percent"):
         return None
+    if operation == "difference" and first.year and second.year and first.year != second.year:
+        operation = "change"
     if operation == "change" and first.year and second.year:
         if first.year == second.year:
             return None  # both figures come from the same year
@@ -169,8 +171,8 @@ def compute(operation: str, first: Operand, second: Operand) -> str | None:
         return _show(value / scale, decimals, first.kind, first.unit)
 
     if operation == "share":
-        if not second.value:
-            return None
+        if first.year != second.year or not 0 <= first.value <= second.value or not second.value:
+            return None  # a part cannot exceed its total, nor come from another year
         result = f"Share: {100 * first.value / second.value:.1f}%"
     elif operation == "sum":
         result = f"Total: {amount(first.value + second.value)}"

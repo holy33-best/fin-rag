@@ -57,6 +57,8 @@ def test_years_come_from_the_columns_not_the_model():
      "Increase of 4,258 thousand (9.4%)."),
     ("change", ("Dividends per share 2022", "$4.00", "dollars"), ("Dividends per share 2021", "$3.80", "dollars"),
      "Increase of $0.20 (5.3%)."),
+    ("difference", ("Net income 2022", "$37,676", "dollars"), ("Net income 2021", "$48,334", "dollars"),
+     "Decrease of $10,658 million (22.1%)."),  # a gap between two years is a change
     ("sum", ("Compensation expense 2022", "41,636", "dollars"), ("Compensation expense 2021", "38,567", "dollars"),
      "Total: $80,203 million."),
 ])
@@ -69,6 +71,10 @@ def test_operations_and_units(operation, first, second, expected):
     ("change", ("Net income 2022", "$37,676", "dollars"), ("Net income 2021", "$37,676", "dollars")),  # same year
     ("not_found", ("x", "$37,676", "dollars"), ("y", "$48,334", "dollars")),
     ("difference", ("CET1 ratio", "13.2%", "percent"), ("Net income", "$37,676", "dollars")),
+    ("share", ("Total noninterest expense 2021", "71,343", "dollars"),
+     ("Total noninterest expense 2022", "76,140", "dollars")),  # different years
+    ("share", ("Total noninterest expense 2022", "76,140", "dollars"),
+     ("Compensation expense 2022", "41,636", "dollars")),  # over 100%
 ])
 def test_declines_when_the_figures_do_not_support_it(operation, first, second):
     assert run(operation, first, second) == NOT_FOUND
