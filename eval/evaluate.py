@@ -14,7 +14,7 @@ from pathlib import Path
 from ingest.chunker import Chunk, chunk_pages
 from ingest.pdf_loader import load_folder
 from llm.answer import answer as generate_answer
-from llm.verify import Figure, find_figures
+from llm.verify import CITATION, Figure, find_figures
 from retrieval.bm25_search import BM25Search
 from retrieval.embed_search import EmbeddingSearch
 from retrieval.hybrid import HybridSearch, Reranker
@@ -71,7 +71,8 @@ def evaluate_retrieval(search: Search, items: list[dict], ks: tuple[int, ...] = 
 
 
 def declined(answer: str) -> bool:
-    return bool(DECLINED.search(answer.replace("’", "'")))
+    text = CITATION.sub(" ", answer)  # "[source, page not specified]" is not a refusal
+    return bool(DECLINED.search(text.replace("’", "'")))
 
 
 def is_correct(item: dict, answer: str) -> bool:
@@ -132,8 +133,8 @@ def evaluate_answers(search: Search, items: list[dict], answer: Callable[..., di
 
 def main_answers() -> None:
     chunks = chunk_pages(load_folder(RAW))
-    results = evaluate_answers(HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks)).search,
-                               load_dev_set(), generate_answer)
+    search = HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks), Reranker()).search  # as in the API
+    results = evaluate_answers(search, load_dev_set(), generate_answer)
     RESULTS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
     print(dict(Counter(r["outcome"] for r in results)), f"saved to {RESULTS}")
 

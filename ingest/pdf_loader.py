@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pymupdf
 
+from ingest.table_headers import Row, merge_headers
+
 CELL_SEP = " | "
 
 
@@ -23,17 +25,16 @@ def _same_row(a: tuple, b: tuple) -> bool:
     return b[0] >= a[2] - 1 and overlap > 0.5 * shorter
 
 
-def _join(left: str, right: str, gap: float, height: float) -> str:
+def _joins_cell(left: str, right: str, gap: float, height: float) -> str | None:
+    """Text of the combined cell, or None if the fragment starts a new cell."""
     if left.endswith("$") or re.match(r"[%)]", right):
         return left + right  # "$" "6,686" -> "$6,686"
-    if left in {"•", "–", "-"} or re.fullmatch(r"\([a-z]\)", right):
+    if left in {"•", "–", "-"} or re.fullmatch(r"\([a-z]\)", right) or gap < 0.5 * height:
         return f"{left} {right}"  # bullet, or footnote marker such as "(b)"
-    if gap < 0.5 * height:
-        return f"{left} {right}"
-    return left + CELL_SEP + right
+    return None
 
 
-def _page_text(page: pymupdf.Page) -> str:
+def _page_rows(page: pymupdf.Page) -> list[Row]:
     """Rebuild lines in reading order.
 
     PyMuPDF returns each table cell as its own line. Cells of one row follow each
@@ -41,24 +42,30 @@ def _page_text(page: pymupdf.Page) -> str:
     So merging only *consecutive* fragments on a shared baseline restores table rows
     without mixing columns (which get_text(sort=True) does).
     """
-    rows: list[tuple[str, tuple]] = []
+    rows: list[Row] = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
             text = " ".join("".join(span["text"] for span in line["spans"]).split())
             if not text:
                 continue
             box = line["bbox"]
-            if rows and _same_row(rows[-1][1], box):
-                prev_text, prev = rows[-1]
-                merged = _join(prev_text, text, box[0] - prev[2], box[3] - box[1])
-                rows[-1] = (merged, (prev[0], prev[1], box[2], prev[3]))
+            if not (rows and _same_row(rows[-1][-1][1], box)):
+                rows.append([(text, box)])
+                continue
+            left, prev = rows[-1][-1]
+            joined = _joins_cell(left, text, box[0] - prev[2], box[3] - box[1])
+            if joined is None:
+                rows[-1].append((text, box))
             else:
-                rows.append((text, box))
+                rows[-1][-1] = (joined, (prev[0], prev[1], box[2], prev[3]))
+    return rows
+
+
+def _page_text(page: pymupdf.Page) -> str:
+    lines = [CELL_SEP.join(text for text, _ in row) for row in merge_headers(_page_rows(page))]
     # Tightly set cells can arrive already joined ("$27.7 $26.4"); split them in table rows.
     return "\n".join(
-        re.sub(r"(?<=[\d)—]) (?=\$)", CELL_SEP, text) if CELL_SEP in text else text
-        for text, _ in rows
-    )
+        re.sub(r"(?<=[\d)—]) (?=\$)", CELL_SEP, line) if CELL_SEP in line else line for line in lines)
 
 
 def load_pdf(path: Path) -> list[Page]:

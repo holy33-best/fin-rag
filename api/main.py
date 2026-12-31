@@ -11,7 +11,7 @@ from ingest.pdf_loader import load_folder
 from llm.answer import answer
 from retrieval.bm25_search import BM25Search
 from retrieval.embed_search import EmbeddingSearch
-from retrieval.hybrid import HybridSearch
+from retrieval.hybrid import HybridSearch, Reranker
 
 RAW = Path(__file__).parent.parent / "data" / "raw"
 
@@ -28,8 +28,7 @@ def get_search() -> HybridSearch:
     chunks = chunk_pages(load_folder(RAW)) if RAW.exists() else []
     if not chunks:
         raise HTTPException(503, "No PDFs with text found in data/raw/")
-    # No reranker: it was slower and did not raise hit@5 on the dev set.
-    return HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks))
+    return HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks), Reranker())
 
 
 @app.get("/health")
