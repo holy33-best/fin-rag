@@ -24,7 +24,7 @@ from retrieval.hybrid import HybridSearch, Reranker
 DEV_SET = Path(__file__).parent / "dev_set.jsonl"
 RAW = Path(__file__).parent.parent / "data" / "raw"
 TEST_SET = Path(__file__).parent / "test_set.jsonl"  # seen once, now used for development
-TEST_SET_2 = Path(__file__).parent / "test_set_2.jsonl"  # held out from the retrieval work
+TEST_SET_2 = Path(__file__).parent / "test_set_2.jsonl"  # held out until section labels were final
 KS = (1, 5, 10)
 DECLINED = re.compile(
     r"(?:does|do|did|is|are|was|were|could|can)(?: not|n't)[^.]{0,60}"
