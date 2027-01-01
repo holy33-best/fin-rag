@@ -12,6 +12,9 @@ SYSTEM_PROMPT = (
 )
 
 
+MAX_ANSWER_TOKENS = 512  # small models can loop forever; normal answers stay well under this
+
+
 def build_prompt(question: str, chunks: list[Chunk]) -> str:
     context = "\n\n".join(
         f"[{c.source}, {c.page_number}]\n" + (f"Section: {c.section}\n" if c.section else "") + c.text
@@ -26,10 +29,10 @@ def answer(question: str, chunks: list[Chunk], model: str = "llama3.2") -> dict:
     import ollama
 
     def ask(prompt: str, schema: dict | None = None) -> str:
-        response = ollama.chat(model=model, format=schema, options={"temperature": 0}, messages=[
+        response = ollama.chat(model=model, format=schema, messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
-        ])
+        ], options={"temperature": 0, "num_predict": MAX_ANSWER_TOKENS})
         return response["message"]["content"]
 
     prompt = build_prompt(question, chunks)
