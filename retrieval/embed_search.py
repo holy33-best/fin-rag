@@ -15,7 +15,7 @@ class EmbeddingSearch:
             model = SentenceTransformer(model_name)
         self.chunks = chunks
         self.model = model
-        self.vectors = self._encode([chunk.text for chunk in chunks])
+        self.vectors = self._encode([chunk.search_text for chunk in chunks])
 
     def _encode(self, texts: list[str]) -> np.ndarray:
         return np.asarray(self.model.encode(texts, normalize_embeddings=True, show_progress_bar=False))

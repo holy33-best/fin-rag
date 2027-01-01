@@ -16,6 +16,7 @@ class Page:
     source: str
     page_number: int  # 1-based position in the PDF, not the number printed on the page
     text: str
+    section: str = ""  # from the PDF's bookmarks, e.g. "Consumer & Community Banking"
 
 
 def _same_row(a: tuple, b: tuple) -> bool:
@@ -68,11 +69,32 @@ def _page_text(page: pymupdf.Page) -> str:
         re.sub(r"(?<=[\d)—]) (?=\$)", CELL_SEP, line) if CELL_SEP in line else line for line in lines)
 
 
+def page_sections(toc: list[list], page_count: int) -> dict[int, str]:
+    """Name the sections on each page from PyMuPDF's [level, title, page] bookmarks.
+
+    Pages inside a long section often never repeat its name: page 68 of the JPMorgan filing
+    lists "Number of branches" without saying that it is about Consumer & Community Banking.
+    """
+    starts: dict[int, list[tuple[int, str]]] = {}
+    for level, title, page in toc:
+        starts.setdefault(page, []).append((level, " ".join(title.split()).rstrip(":")))
+    sections, current = {}, ""
+    for number in range(1, page_count + 1):
+        entries = starts.get(number, [])
+        # Skip a heading that is directly followed by one of its own subsections.
+        leaves = [title for i, (level, title) in enumerate(entries)
+                  if i + 1 == len(entries) or entries[i + 1][0] <= level]
+        sections[number] = "; ".join(leaves) or current
+        current = leaves[-1] if leaves else current
+    return sections
+
+
 def load_pdf(path: Path) -> list[Page]:
     """Return the pages that contain text; blank or image-only pages are skipped."""
     path = Path(path)
     with pymupdf.open(path) as doc:
-        pages = [Page(path.name, i, _page_text(page)) for i, page in enumerate(doc, start=1)]
+        sections = page_sections(doc.get_toc(), len(doc))
+        pages = [Page(path.name, i, _page_text(page), sections[i]) for i, page in enumerate(doc, start=1)]
     return [page for page in pages if page.text]
 
 

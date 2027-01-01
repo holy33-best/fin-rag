@@ -25,7 +25,7 @@ class BM25Search:
         if not chunks:
             raise ValueError("BM25Search needs at least one chunk")
         self.chunks = chunks
-        self.index = BM25Okapi([tokenize(chunk.text) for chunk in chunks])
+        self.index = BM25Okapi([tokenize(chunk.search_text) for chunk in chunks])
 
     def search(self, query: str, top_k: int = 10) -> list[tuple[Chunk, float]]:
         """Best chunks first; chunks sharing no term with the query are left out."""

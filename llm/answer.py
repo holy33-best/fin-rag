@@ -13,7 +13,9 @@ SYSTEM_PROMPT = (
 
 
 def build_prompt(question: str, chunks: list[Chunk]) -> str:
-    context = "\n\n".join(f"[{c.source}, {c.page_number}]\n{c.text}" for c in chunks)
+    context = "\n\n".join(
+        f"[{c.source}, {c.page_number}]\n" + (f"Section: {c.section}\n" if c.section else "") + c.text
+        for c in chunks)
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
