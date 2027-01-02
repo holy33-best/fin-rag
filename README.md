@@ -27,6 +27,8 @@ eval/evaluate.py scores retrieval and answers on the three question sets in eval
 ```bash
 curl -X POST localhost:8000/ask -H 'Content-Type: application/json' -d '{"question": "What was the CET1 ratio?"}'
 ```
+To use another model, pull it and set `LLM_MODEL`, for example `LLM_MODEL=llama3.1 uvicorn api.main:app`.
+
 The first question is slow because it builds the index. In Docker, mount `data/raw` and set `OLLAMA_HOST` to reach Ollama on the host.
 
 ## Ingestion
@@ -122,6 +124,22 @@ Grading is by rule: the expected figures or phrases must appear, and an answerab
 - **Dev Q14 in v6 is really wrong, so dev v6 is 14/20 when read by hand.** The reply lists CCB at 29%, then names AWM at 25% as the highest. The prompt had not changed since v5, so this gain comes from run-to-run variation.
 - Dev Q16 (v6 and v7) counts as correct although it lists lower revenue-related compensation as a cause of the increase, when the filing says it was a partial offset.
 
+### A larger model
+Llama 3.1 8B against the default Llama 3.2 3B, with the same quantization, chunks, prompts and grading. Nothing was tuned for the 8B model.
+
+| Questions | 3B | 8B |
+| --- | --- | --- |
+| Dev (20) | 13 | 15 |
+| First test set (17) | 10 | 12 |
+| Second test set (20) | 16 | 17 |
+| **Total** | **39/57** | **44/57** |
+| Total, read by hand | 38/57 | 43/57 |
+| Time per question (4 CPU cores) | about 24 s | about 56 s |
+
+By rule, the 8B model fixed 6 questions and broke 1. That points to a real gain, but with so few questions it could still be chance (sign test p = 0.125). By hand, one more 8B answer is wrong: dev Q14 lists CCB at 29%, then concludes that AWM is highest at 25%.
+
+The default stays 3B because it runs on smaller machines. Use 8B if about 8 GB of memory is free. Its replies are in `eval/*_answers_llama3.1.jsonl`.
+
 ## Failure analysis
 ### Merging table headers (v4, v5)
 In v2 the model answered "$218,934" when asked for the CET1 ratio: the chunk with the ratio had lost its column names. With merged headers, all three CET1 lookups (Q1, Q2, Q3) are correct.
@@ -148,10 +166,19 @@ This points to reading the tables, not finding them, as the main limit now.
 
 The 8-chunk run also exposed a bug: on one question the model repeated itself for 1 h 43 min, because nothing limited its output. Replies are now capped at 512 tokens.
 
+### A larger model (8B)
+Of the 11 questions the 3B model got wrong with the evidence in the prompt, the 8B model answered 6 correctly, such as California's auto loans and the client advisors added in 2022. It got none of the 7 retrieval errors right, so those now make up over half of its 13 wrong answers.
+
+- **Same figure twice.** Two share questions still give 100%, because the model picks the total as both part and total.
+- **Wrong unit.** It reported $17,748 million of revenue as $17,748 billion.
+- **Wrong company.** Both models answer a question about Morgan Stanley with JPMorgan Chase figures.
+
+Number verification flagged only 1 of the 13 wrong answers, and also 3 correct ones.
+
 Next steps, in order:
-1. Try a larger model on the same chunks, to see how many wrong picks come from model size.
-2. Check that a figure's row and column match the question, and decline when both picks are the same figure.
-3. Look for a printed ratio before calculating one.
+1. Decline a share when both picks are the same figure, and any question about a company that is not in the filings.
+2. Check that a figure's row, column and unit match the question.
+3. Retrieve the 7 questions whose evidence is still missed.
 4. Add filings from other banks, with new held-out questions.
 
 ## Status
