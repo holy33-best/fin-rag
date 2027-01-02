@@ -4,6 +4,7 @@ python -m eval.evaluate            compares the retrieval methods
 python -m eval.evaluate --answers  asks the LLM every question (needs Ollama) and grades the replies
 
 Add --test or --test2 for the later question sets. Each was held out until its first run.
+Set LLM_MODEL to try another Ollama model; its replies go to a separate file.
 """
 
 import json
@@ -15,6 +16,7 @@ from pathlib import Path
 
 from ingest.chunker import Chunk, chunk_pages
 from ingest.pdf_loader import load_folder
+from llm.answer import MODEL
 from llm.answer import answer as generate_answer
 from llm.verify import CITATION, Figure, find_figures
 from retrieval.bm25_search import BM25Search
@@ -135,7 +137,8 @@ def evaluate_answers(search: Search, items: list[dict], answer: Callable[..., di
 
 
 def main_answers(questions: Path) -> None:
-    saved = questions.with_name(questions.stem + "_answers.jsonl")
+    suffix = "" if MODEL == "llama3.2" else "_" + re.sub(r"[^\w.-]", "-", MODEL)
+    saved = questions.with_name(f"{questions.stem}_answers{suffix}.jsonl")
     chunks = chunk_pages(load_folder(RAW))
     search = HybridSearch(BM25Search(chunks), EmbeddingSearch(chunks), Reranker()).search  # as in the API
     results = evaluate_answers(search, load_dev_set(questions), generate_answer)

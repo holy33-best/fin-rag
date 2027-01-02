@@ -1,5 +1,7 @@
 """Build the prompt from retrieved chunks and answer with a local model via Ollama."""
 
+import os
+
 from ingest.chunker import Chunk
 from llm.calculate import calculate, needs_calculation
 from llm.verify import verify_numbers
@@ -12,6 +14,7 @@ SYSTEM_PROMPT = (
 )
 
 
+MODEL = os.environ.get("LLM_MODEL", "llama3.2")  # any model pulled into Ollama
 MAX_ANSWER_TOKENS = 512  # small models can loop forever; normal answers stay well under this
 
 
@@ -22,7 +25,7 @@ def build_prompt(question: str, chunks: list[Chunk]) -> str:
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
-def answer(question: str, chunks: list[Chunk], model: str = "llama3.2") -> dict:
+def answer(question: str, chunks: list[Chunk], model: str = MODEL) -> dict:
     """Return the answer, a check of its figures and its chunks. Needs a running Ollama server."""
     if not chunks:
         return {"answer": "The documents do not contain the answer.", "numbers": verify_numbers("", []), "sources": []}
