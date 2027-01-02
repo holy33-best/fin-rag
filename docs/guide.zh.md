@@ -63,6 +63,19 @@ uvicorn api.main:app
 {"question": "Why did JPMorgan Chase temporarily suspend share repurchases in July 2022?"}
 ```
 
+想用更大的模型（回答更准，但慢一倍多，需约 8 GB 空闲内存），先运行 `ollama pull llama3.1`，再这样启动（macOS / Linux）：
+
+```bash
+LLM_MODEL=llama3.1 uvicorn api.main:app
+```
+
+Windows（PowerShell）：
+
+```powershell
+$env:LLM_MODEL = "llama3.1"
+uvicorn api.main:app
+```
+
 第一次提问要下载向量模型并建索引，会慢一些。按 `Ctrl+C` 停止服务。
 
 返回内容：
@@ -81,7 +94,7 @@ uvicorn api.main:app
 pytest                              # 单元测试，几秒
 python -m eval.evaluate             # 比较四种检索方法，几分钟
 python -m eval.evaluate --answers   # 让大模型回答 20 题并打分，没有显卡约需十几分钟
-python -m eval.evaluate --answers --test   # 换成 第一批 17 道测试题
+python -m eval.evaluate --answers --test   # 换成第一批 17 道测试题
 python -m eval.evaluate --answers --test2  # 换成第二批 20 道测试题
 ```
 
