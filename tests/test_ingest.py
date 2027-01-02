@@ -2,7 +2,7 @@ import pymupdf
 import pytest
 
 from ingest.chunker import chunk_pages, estimate_tokens
-from ingest.pdf_loader import Page, load_folder, load_pdf
+from ingest.pdf_loader import Page, load_folder, load_pdf, page_sections
 
 HEADER = "Year ended December 31, | 2022 | 2021"
 
@@ -80,3 +80,22 @@ def test_header_is_not_applied_to_another_table():
 def test_invalid_overlap():
     with pytest.raises(ValueError):
         chunk_pages([], chunk_size=50, overlap=50)
+
+
+def test_sections_come_from_the_bookmarks():
+    toc = [[1, "Results:", 2], [2, "Consumer  Banking", 2], [2, "Commercial Banking", 4],
+           [1, "Note 1", 5], [1, "Note 2", 5]]
+    assert page_sections(toc, 6) == {
+        1: "", 2: "Consumer Banking", 3: "Consumer Banking", 4: "Commercial Banking",
+        5: "Note 1; Note 2", 6: "Note 2"}
+    assert page_sections([], 1) == {1: ""}
+
+
+def test_section_is_searchable_and_fits_the_budget():
+    lines = [f"Line {i} about branches" for i in range(60)]
+    chunks = chunk_pages([Page("a.pdf", 1, "\n".join(lines), "Consumer Banking")], chunk_size=80, overlap=15)
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert "Consumer Banking" not in chunk.text
+        assert chunk.search_text.startswith("Consumer Banking\n")
+        assert estimate_tokens(chunk.search_text) <= 80

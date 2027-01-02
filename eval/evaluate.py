@@ -3,7 +3,7 @@
 python -m eval.evaluate            compares the retrieval methods
 python -m eval.evaluate --answers  asks the LLM every question (needs Ollama) and grades the replies
 
-Add --test to use the held-out questions, which are not used to make design choices.
+Add --test or --test2 for the later question sets. Each was held out until its first run.
 """
 
 import json
@@ -23,7 +23,8 @@ from retrieval.hybrid import HybridSearch, Reranker
 
 DEV_SET = Path(__file__).parent / "dev_set.jsonl"
 RAW = Path(__file__).parent.parent / "data" / "raw"
-TEST_SET = Path(__file__).parent / "test_set.jsonl"
+TEST_SET = Path(__file__).parent / "test_set.jsonl"  # seen once, now used for development
+TEST_SET_2 = Path(__file__).parent / "test_set_2.jsonl"  # held out until section labels were final
 KS = (1, 5, 10)
 DECLINED = re.compile(
     r"(?:does|do|did|is|are|was|were|could|can)(?: not|n't)[^.]{0,60}"
@@ -164,5 +165,6 @@ def main(questions: Path) -> None:
 
 
 if __name__ == "__main__":
-    path = TEST_SET if "--test" in sys.argv[1:] else DEV_SET
-    main_answers(path) if "--answers" in sys.argv[1:] else main(path)
+    args = sys.argv[1:]
+    path = TEST_SET_2 if "--test2" in args else TEST_SET if "--test" in args else DEV_SET
+    main_answers(path) if "--answers" in args else main(path)

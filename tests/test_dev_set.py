@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from eval.evaluate import DEV_SET, TEST_SET, is_correct, load_dev_set
+from eval.evaluate import DEV_SET, TEST_SET, TEST_SET_2, is_correct, load_dev_set
 from ingest.pdf_loader import load_pdf
 
 RAW = Path(__file__).parent.parent / "data" / "raw"
-SETS = {path.stem: load_dev_set(path) for path in (DEV_SET, TEST_SET)}
+SETS = {path.stem: load_dev_set(path) for path in (DEV_SET, TEST_SET, TEST_SET_2)}
 
 
 @pytest.mark.parametrize("name", SETS)

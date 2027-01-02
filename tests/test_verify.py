@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from ingest.chunker import Chunk
-from llm.answer import answer
+from llm.answer import MAX_ANSWER_TOKENS, answer
 from llm.verify import find_figures, verify_numbers
 
 
@@ -73,3 +73,16 @@ def test_answer_reports_unsupported_figures(monkeypatch):
     reply = {"message": {"content": "Revenue was $999 million [a.pdf, 1]."}}
     monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(chat=lambda **kwargs: reply))
     assert answer("Revenue?", TABLE)["numbers"]["unsupported"] == ["$999 million"]
+
+
+def test_answer_length_is_capped(monkeypatch):
+    """Without a cap, a model that repeats itself can keep a request busy for hours."""
+    calls = []
+
+    def chat(**kwargs):
+        calls.append(kwargs)
+        return {"message": {"content": "x"}}
+
+    monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(chat=chat))
+    answer("Revenue?", TABLE)
+    assert calls[0]["options"]["num_predict"] == MAX_ANSWER_TOKENS

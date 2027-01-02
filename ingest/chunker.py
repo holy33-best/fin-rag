@@ -16,6 +16,12 @@ class Chunk:
     source: str
     page_number: int
     text: str
+    section: str = ""
+
+    @property
+    def search_text(self) -> str:
+        """What the search indexes see: the section name tells similar tables apart."""
+        return f"{self.section}\n{self.text}" if self.section else self.text
 
 
 def estimate_tokens(text: str) -> int:
@@ -103,8 +109,12 @@ def chunk_pages(pages: list[Page], chunk_size: int = 240, overlap: int = 40,
     """
     if not 0 <= overlap < chunk_size:
         raise ValueError("overlap must be >= 0 and smaller than chunk_size")
-    return [
-        Chunk(f"{page.source}:p{page.page_number}:c{i}", page.source, page.page_number, text)
-        for page in pages
-        for i, text in enumerate(_chunk_text(page.text, chunk_size, overlap, count_tokens))
-    ]
+    chunks = []
+    for page in pages:
+        section = page.section if count_tokens(page.section) <= chunk_size // 5 else ""
+        size = chunk_size - count_tokens(section)  # the section name is indexed with the text
+        chunks += [
+            Chunk(f"{page.source}:p{page.page_number}:c{i}", page.source, page.page_number, text, section)
+            for i, text in enumerate(_chunk_text(page.text, size, overlap, count_tokens))
+        ]
+    return chunks

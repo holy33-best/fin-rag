@@ -29,7 +29,7 @@ class Reranker:
     def rerank(self, query: str, candidates: list[Chunk], top_k: int = 5) -> list[tuple[Chunk, float]]:
         if not candidates:
             return []
-        scores = self.model.predict([(query, chunk.text) for chunk in candidates], show_progress_bar=False)
+        scores = self.model.predict([(query, chunk.search_text) for chunk in candidates], show_progress_bar=False)
         ranked = sorted(zip(candidates, map(float, scores)), key=lambda pair: pair[1], reverse=True)
         return ranked[:top_k]
 
